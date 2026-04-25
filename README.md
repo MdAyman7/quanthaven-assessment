@@ -21,21 +21,32 @@ pip install -r requirements.txt
 
 That installs everything for all three parts.
 
-## Running it
-
-Start the FastAPI server once and you have access to all three parts:
+## Quick start (browser only, no terminal commands after startup)
 
 ```bash
 python webhook.py
-# binds 0.0.0.0:8000
+```
 
+Then click through these in your browser, in order:
+
+| Step | URL | What it does |
+| ---- | --- | ------------ |
+| 1 | [http://localhost:8000/](http://localhost:8000/) | Swagger UI. Use **Try it out** on `/webhook` to send a signal payload (Part 2). |
+| 2 | [http://localhost:8000/backtest?source=yfinance&symbol=BTC-USD&period=2y&interval=1d](http://localhost:8000/backtest?source=yfinance&symbol=BTC-USD&period=2y&interval=1d) | Runs the EMA(9/21) backtest live on yfinance BTC-USD and saves the result for the report (Part 1). |
+| 3 | [http://localhost:8000/backtest?source=hyperliquid&symbol=BTC&period=2y&interval=1d](http://localhost:8000/backtest?source=hyperliquid&symbol=BTC&period=2y&interval=1d) | Same backtest against Hyperliquid BTC perp candles. Optional. |
+| 4 | [http://localhost:8000/report](http://localhost:8000/report) | HTML report combining the latest backtest with the signals you've sent (Part 3). |
+
+The backtest endpoints are plain `GET` requests, so you can just click them in the browser. The JSON they return also gets saved to `results/backtest.json`, which the report reads.
+
+## Server options
+
+```bash
+python webhook.py                   # binds 0.0.0.0:8000 (default)
 python webhook.py --reload          # auto-reload on file change (uvicorn watches the file)
 python webhook.py --port 9000       # different port
 ```
 
-Then open `http://127.0.0.1:8000/` in a browser for the Swagger UI (it's served at the root, not `/docs`). Sections are ordered to match the assessment: **Webhook** first, then **Backtest**, then **Reporting**.
-
-If you'd rather not use the API, every part has a command-line equivalent. Both flows are documented below.
+Swagger UI is at the root (`/`) rather than `/docs`. Sections are ordered to match the assessment: **Webhook** first, then **Backtest**, then **Reporting**. Every part also has a command-line equivalent, documented below.
 
 ## Part 1: Backtest
 
@@ -43,12 +54,15 @@ Run the EMA(9/21) crossover strategy on free OHLCV data. Two data sources are su
 
 ### API
 
-```
-GET /backtest?source=yfinance&symbol=BTC-USD&period=2y&interval=1d
-GET /backtest?source=hyperliquid&symbol=BTC&period=2y&interval=1d
-```
+It's a `GET` endpoint, so you can click these links straight in the browser:
 
-Or open Swagger at `/`, expand `GET /backtest`, hit **Try it out**, and tweak the dropdowns.
+| Source | Click to run |
+| ------ | ------------ |
+| yfinance (Yahoo BTC-USD spot) | [http://localhost:8000/backtest?source=yfinance&symbol=BTC-USD&period=2y&interval=1d](http://localhost:8000/backtest?source=yfinance&symbol=BTC-USD&period=2y&interval=1d) |
+| Hyperliquid (BTC perp) | [http://localhost:8000/backtest?source=hyperliquid&symbol=BTC&period=2y&interval=1d](http://localhost:8000/backtest?source=hyperliquid&symbol=BTC&period=2y&interval=1d) |
+| AAPL on yfinance | [http://localhost:8000/backtest?source=yfinance&symbol=AAPL&period=5y&interval=1d](http://localhost:8000/backtest?source=yfinance&symbol=AAPL&period=5y&interval=1d) |
+
+Or open Swagger at [http://localhost:8000/](http://localhost:8000/), expand `GET /backtest`, hit **Try it out**, and tweak the dropdowns.
 
 `save=true` (the default) writes the result to `results/backtest.json` so the report endpoints pick it up.
 
@@ -108,17 +122,17 @@ In Swagger: expand `POST /webhook`, **Try it out**, paste the payload, **Execute
 
 ```bash
 # happy path, returns 202
-curl -X POST http://127.0.0.1:8000/webhook \
+curl -X POST http://localhost:8000/webhook \
   -H 'Content-Type: application/json' \
   -d '{"symbol":"BTC-USD","side":"buy","qty":0.5,"price":64250.10,"signal_id":"tv-001"}'
 
 # replay the same one, returns 409 (duplicate)
-curl -X POST http://127.0.0.1:8000/webhook \
+curl -X POST http://localhost:8000/webhook \
   -H 'Content-Type: application/json' \
   -d '{"symbol":"BTC-USD","side":"buy","qty":0.5,"price":64250.10,"signal_id":"tv-001"}'
 
 # missing field, returns 422 (validation)
-curl -X POST http://127.0.0.1:8000/webhook \
+curl -X POST http://localhost:8000/webhook \
   -H 'Content-Type: application/json' \
   -d '{"symbol":"BTC-USD","side":"buy","qty":0.5}'
 ```
@@ -160,7 +174,17 @@ Every accepted signal goes to:
 
 ## Part 3: Report
 
-A combined view: the most recent backtest plus the running signal log.
+A combined view of the most recent backtest plus the running signal log.
+
+### Order matters
+
+The report reads `results/backtest.json` and `results/signals.jsonl`. Run a backtest **before** opening the report, otherwise the backtest section will be empty.
+
+| Step | Hit this URL | Why |
+| ---- | ------------ | --- |
+| 1 | [http://localhost:8000/backtest?source=yfinance&symbol=BTC-USD&period=2y&interval=1d](http://localhost:8000/backtest?source=yfinance&symbol=BTC-USD&period=2y&interval=1d) | Generates `results/backtest.json` |
+| 2 | (optional) Send some signals via `/webhook` in Swagger | So the report has signal activity to show |
+| 3 | [http://localhost:8000/report](http://localhost:8000/report) | The HTML report itself |
 
 ### API
 
@@ -172,21 +196,20 @@ GET /report.json      # same content as JSON
 ### CLI
 
 ```bash
-# 1. start the server (Part 2)
+# 1. start the server
 python webhook.py &
 
-# 2. run a backtest so /report has something to show
+# 2. run the backtest so /report has data to show
 python backtest.py
-# or via the API
-curl "http://127.0.0.1:8000/backtest?source=yfinance&symbol=BTC-USD&period=2y&interval=1d"
+# (or just open /backtest?... in the browser; it's a GET)
 
 # 3. send a few signals
-curl -X POST http://127.0.0.1:8000/webhook -H 'Content-Type: application/json' \
+curl -X POST http://localhost:8000/webhook -H 'Content-Type: application/json' \
   -d '{"symbol":"BTC-USD","side":"buy","qty":0.5,"price":64250.10,"signal_id":"r-1"}'
 
 # 4. view the report
-open  http://127.0.0.1:8000/report          # HTML in browser (macOS)
-curl  http://127.0.0.1:8000/report.json     # raw JSON
+open  http://localhost:8000/report          # HTML in browser (macOS)
+curl  http://localhost:8000/report.json     # raw JSON
 ```
 
 ### What's in it
